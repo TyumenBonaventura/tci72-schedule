@@ -3,6 +3,7 @@ const search = $('search');
 const teacher = $('teacher');
 const choiceKey = 'tci72-schedule:last-confirmed-teacher';
 const teacherListHint = 'В списке только преподаватели, у которых есть занятия в этом файле.';
+const chooseTeacherHint = 'Выберите свою фамилию, чтобы кнопка «Показать расписание» стала доступна.';
 const submit = $('submit');
 const dropZone = $('dropZone');
 let data = null;
@@ -61,6 +62,11 @@ function resetFile() {
   hideSchedule();
 }
 
+function scrollToStep(element, block) {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  element.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block });
+}
+
 async function setFile(file) {
   if (!file) return;
   resetFile();
@@ -93,7 +99,11 @@ async function setFile(file) {
     resetFile();
     $('error').textContent = error.message;
     $('error').hidden = false;
+    return;
   }
+
+  teacher.focus({ preventScroll: true });
+  scrollToStep($('uploadForm'), 'center');
 }
 
 $('file').onchange = event => setFile(event.target.files[0]);
@@ -125,7 +135,7 @@ function fillTeachers(savedKey) {
   if (saved) teacher.value = saved.key;
   submit.disabled = !saved;
   $('teacherHint').textContent = matches.length
-    ? teacherListHint
+    ? chooseTeacherHint
     : 'Проверьте фамилию или очистите поиск.';
   if (savedKey) {
     $('teacherHint').textContent = saved
@@ -143,7 +153,7 @@ function selectedTeacher() {
 search.oninput = () => fillTeachers();
 teacher.onchange = () => {
   submit.disabled = !selectedTeacher();
-  $('teacherHint').textContent = teacherListHint;
+  $('teacherHint').textContent = submit.disabled ? chooseTeacherHint : teacherListHint;
   hideSchedule();
 };
 
@@ -156,7 +166,7 @@ $('uploadForm').onsubmit = event => {
   saveChoice(selected.key);
   $('empty').hidden = true;
   $('loaded').hidden = false;
-  if (innerWidth <= 760) $('loaded').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (innerWidth <= 760) scrollToStep($('loaded'), 'start');
 };
 $('clear').onclick = resetFile;
 
