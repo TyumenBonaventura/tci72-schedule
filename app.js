@@ -1,7 +1,6 @@
 const $ = id => document.getElementById(id);
 const search = $('search');
 const teacher = $('teacher');
-const remember = $('remember');
 const choiceKey = 'tci72-schedule:last-confirmed-teacher';
 const teacherListHint = 'В списке только преподаватели, у которых есть занятия в этом файле.';
 const submit = $('submit');
@@ -21,20 +20,9 @@ function saveChoice(value) {
   try {
     localStorage.setItem(choiceKey, value);
   } catch {
-    $('teacherHint').textContent = 'Браузер не смог сохранить настройку. Расписание доступно без сохранения.';
+    $('teacherHint').textContent = 'Браузер не смог запомнить выбор. В следующий раз выберите фамилию вручную.';
   }
 }
-
-// An empty value remembers the opt-out without retaining a teacher.
-remember.checked = readChoice() !== '';
-remember.onchange = () => {
-  if (!remember.checked) {
-    if (data && !teacher.disabled) $('teacherHint').textContent = teacherListHint;
-    saveChoice('');
-  } else if (!$('loaded').hidden && selectedTeacher()) {
-    saveChoice(teacher.value);
-  }
-};
 
 function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -98,7 +86,7 @@ async function setFile(file) {
     }
     data = Schedule.parseWorkbook(workbook, file.name);
     search.disabled = false;
-    fillTeachers(remember.checked ? readChoice() : null);
+    fillTeachers(readChoice());
     $('fileHint').textContent = 'Файл загружен. Нажмите, чтобы заменить.';
   } catch (error) {
     if (currentFile !== file) return;
@@ -165,7 +153,7 @@ $('uploadForm').onsubmit = event => {
   if (!selected) return;
 
   render(selected);
-  if (remember.checked) saveChoice(selected.key);
+  saveChoice(selected.key);
   $('empty').hidden = true;
   $('loaded').hidden = false;
   if (innerWidth <= 760) $('loaded').scrollIntoView({ behavior: 'smooth', block: 'start' });
