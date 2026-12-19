@@ -1,12 +1,213 @@
-const $=id=>document.getElementById(id);let data=null,file=null;const saved=()=>{try{return localStorage.getItem('teacher-choice')||Schedule.key('Яковлев И.М.')}catch{return Schedule.key('Яковлев И.М.')}};const savedName=()=>{try{return localStorage.getItem('teacher-name')||'Сохранённый преподаватель'}catch{return 'Сохранённый преподаватель'}};const remember=v=>{try{localStorage.setItem('teacher-choice',v);localStorage.setItem('teacher-name',data.teachers.find(t=>t.key===v)?.name||savedName())}catch{}};
-const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
-function setFile(f){if(!f)return;file=f;$('fileLabel').textContent=f.name;$('fileHint').textContent='Файл выбран · нажмите кнопку ниже';$('submit').disabled=false;$('error').hidden=true}
-$('file').onchange=e=>setFile(e.target.files[0]);for(const ev of ['dragenter','dragover'])$('dropZone').addEventListener(ev,e=>{e.preventDefault();$('dropZone').classList.add('drag')});for(const ev of ['dragleave','drop'])$('dropZone').addEventListener(ev,e=>{e.preventDefault();$('dropZone').classList.remove('drag');if(ev==='drop')setFile(e.dataTransfer.files[0])});
-$('uploadForm').onsubmit=async e=>{e.preventDefault();if(!file)return;$('error').hidden=true;$('submit').disabled=true;try{if(!/\.(xlsx|xls)$/i.test(file.name))throw Error('Выберите файл Excel с расширением .xlsx или .xls.');if(file.size>10*1024*1024)throw Error('Размер файла превышает 10 МБ.');if(!window.XLSX)throw Error('Не удалось загрузить модуль Excel. Обновите страницу.');Schedule.dateFromFilename(file.name);const bytes=await file.arrayBuffer();let wb;try{wb=XLSX.read(bytes,{type:'array',cellText:true})}catch{throw Error('Не удалось прочитать Excel. Проверьте, что файл не повреждён и не защищён паролем.')}data=Schedule.parseWorkbook(wb,file.name);$('search').value='';$('search').disabled=false;$('teacher').disabled=false;fillTeachers(saved());$('empty').hidden=true;$('loaded').hidden=false;render();if(innerWidth<=760)$('loaded').scrollIntoView({behavior:'smooth',block:'start'})}catch(err){data=null;$('search').value='';$('search').disabled=true;$('teacher').replaceChildren(new Option('Сначала загрузите расписание'));$('teacher').disabled=true;$('teacherHint').textContent='Запомним ваш выбор для следующей загрузки.';$('loaded').hidden=true;$('empty').hidden=false;$('cards').replaceChildren();$('summary').replaceChildren();$('warnings').textContent='';$('warnings').hidden=true;$('error').textContent=err.message;$('error').hidden=false}finally{$('submit').disabled=false}};
-function fillTeachers(preferred){const q=$('search').value.trim().toLocaleLowerCase('ru');const list=data.teachers.filter(t=>t.name.toLocaleLowerCase('ru').includes(q));$('teacher').replaceChildren(...list.map(t=>new Option(t.name,t.key)));if(!list.length){$('teacher').add(new Option('Преподаватель не найден',''));$('teacher').disabled=true}else{$('teacher').disabled=false;if(list.some(t=>t.key===preferred))$('teacher').value=preferred;else if(!q&&preferred){$('teacher').add(new Option((preferred===Schedule.key('Яковлев И.М.')?'Яковлев И.М.':savedName())+' — нет в файле',preferred),0);$('teacher').value=preferred}}$('teacherHint').textContent=`В файле: ${data.teachers.length} преподавателей. Выбор запоминается на устройстве.`}
-$('search').oninput=()=>{fillTeachers($('teacher').value);render()};$('teacher').onchange=()=>{remember($('teacher').value);render()};
-function render(){if(!data)return;const selected=$('teacher').value,name=data.teachers.find(t=>t.key===selected)?.name||(selected===Schedule.key('Яковлев И.М.')?'Яковлев И.М.':selected?savedName():'Преподаватель не выбран');const date=data.date.toLocaleDateString('ru-RU');const day=data.date.toLocaleDateString('ru-RU',{weekday:'long'});$('heading').textContent=`Расписание на ${date} (${day}) для ${name}`;$('dateTag').textContent=day.charAt(0).toUpperCase()+day.slice(1)+' · '+(data.date.getDay()===6?'Субботние звонки':data.date.getDay()===0?'Время звонков неизвестно':'Будние звонки');$('source').textContent=data.filename;const ls=data.lessons.filter(l=>l.teacherKey===selected).sort((a,b)=>a.number-b.number);$('cards').replaceChildren();$('summary').replaceChildren();$('warnings').hidden=true;if(!ls.length){$('cards').append(el('p',selected?'В этом файле занятий для выбранного преподавателя нет.':'По этой фамилии преподаватель не найден.','notice'));return}
-const slots=[...new Set(ls.map(l=>l.number))],first=Schedule.timeFor(data.date,slots[0]),last=Schedule.timeFor(data.date,slots.at(-1));for(const [v,label] of [[slots.length,'пар в расписании'],[first?.[0]||'—','начало'],[last?.[1]||'—','окончание']]){const box=el('div');box.append(el('strong',String(v)),document.createTextNode(label));$('summary').append(box)}
-ls.forEach((l,i)=>{const t=Schedule.timeFor(data.date,l.number),prev=ls[i-1],pt=prev&&Schedule.timeFor(data.date,prev.number);if(t&&pt&&prev.number!==l.number){const minutes=x=>+x.slice(0,2)*60 + +x.slice(3);const gap=minutes(t[0])-minutes(pt[1]);if(gap>0)$('cards').append(el('div',`${l.number-prev.number>1?'Окно':'Перемена'} · ${gap} мин · ${pt[1]}–${t[0]}`,'break'))}const card=el('article',undefined,'lesson'+(!i?' first':'')),slot=el('div',undefined,'slot');slot.append(el('span',`${l.number}-я пара`),el('strong',t?.[0]||'—'),el('small',t?'до '+t[1]:'Время неизвестно'));const content=el('div');content.append(el('h3',l.subject));const meta=el('div',undefined,'lesson-meta');meta.append(el('span','Группа '+l.group),el('span','Кабинет '+l.room));content.append(meta);if(ls.filter(x=>x.number===l.number).length>1)content.append(el('p','В файле несколько занятий на эту пару. Проверьте группы и кабинеты.','small'));card.append(slot,content);$('cards').append(card)});const notes=[];if(ls.some(l=>!Schedule.timeFor(data.date,l.number)))notes.push('Для некоторых пар время звонков не задано. Уточните его в техникуме.');if(data.warnings.length)notes.push(`В файле есть занятия без преподавателя (${data.warnings.length}); они не включены в выборку.`);$('warnings').textContent=notes.join(' ');$('warnings').hidden=!notes.length}
-$('clear').onclick=()=>{data=null;file=null;$('file').value='';$('fileLabel').textContent='Выберите Excel-файл';$('fileHint').textContent='или перетащите его сюда';$('submit').disabled=true;$('search').value='';$('search').disabled=true;$('teacher').replaceChildren(new Option('Сначала загрузите расписание'));$('teacher').disabled=true;$('loaded').hidden=true;$('empty').hidden=false;$('error').hidden=true;$('teacherHint').textContent='Запомним ваш выбор для следующей загрузки.'};
-const table=el('table'),head=el('tr');['Пара','Пн–Пт','Суббота'].forEach(t=>head.append(el('th',t)));table.append(head);for(let i=0;i<6;i++){const row=el('tr');[i+1,Schedule.bells.weekday[i].join('–'),Schedule.bells.saturday[i].join('–')].forEach(t=>row.append(el('td',String(t))));table.append(row)}$('bellTable').append(table);
+const $ = id => document.getElementById(id);
+const search = $('search');
+const teacher = $('teacher');
+const submit = $('submit');
+const dropZone = $('dropZone');
+let data = null;
+let currentFile = null;
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+
+function hideSchedule() {
+  $('loaded').hidden = true;
+  $('empty').hidden = false;
+  $('nextStep').textContent = !data ? 'Загрузите файл и выберите преподавателя.'
+    : submit.disabled ? 'Выберите свою фамилию в списке.' : 'Нажмите «Показать расписание».';
+  $('heading').textContent = '';
+  $('source').textContent = '';
+  $('dateTag').textContent = '';
+  $('cards').replaceChildren();
+  $('summary').replaceChildren();
+  $('warnings').textContent = '';
+  $('warnings').hidden = true;
+}
+
+function resetFile() {
+  currentFile = null;
+  data = null;
+  $('file').value = '';
+  $('fileLabel').textContent = 'Выберите Excel-файл';
+  $('fileHint').textContent = 'или перетащите его сюда';
+  $('error').hidden = true;
+  search.value = '';
+  search.disabled = true;
+  teacher.replaceChildren(new Option('Сначала загрузите файл', ''));
+  teacher.disabled = true;
+  $('teacherHint').textContent = '';
+  submit.disabled = true;
+  hideSchedule();
+}
+
+async function setFile(file) {
+  if (!file) return;
+  resetFile();
+  currentFile = file;
+  $('fileLabel').textContent = file.name;
+  $('fileHint').textContent = 'Читаем расписание…';
+
+  try {
+    if (!/\.(xlsx|xls)$/i.test(file.name)) {
+      throw Error('Выберите файл Excel с расширением .xlsx или .xls.');
+    }
+    if (file.size > 10 * 1024 * 1024) throw Error('Размер файла превышает 10 МБ.');
+    if (!window.XLSX) throw Error('Не удалось загрузить модуль Excel. Обновите страницу.');
+    Schedule.dateFromFilename(file.name);
+
+    const bytes = await file.arrayBuffer();
+    if (currentFile !== file) return;
+    let workbook;
+    try {
+      workbook = XLSX.read(bytes, { type: 'array', cellText: true });
+    } catch {
+      throw Error('Не удалось прочитать Excel. Проверьте, что файл не повреждён и не защищён паролем.');
+    }
+    data = Schedule.parseWorkbook(workbook, file.name);
+    search.disabled = false;
+    fillTeachers();
+    $('fileHint').textContent = 'Файл загружен. Нажмите, чтобы заменить.';
+  } catch (error) {
+    if (currentFile !== file) return;
+    resetFile();
+    $('error').textContent = error.message;
+    $('error').hidden = false;
+  }
+}
+
+$('file').onchange = event => setFile(event.target.files[0]);
+for (const type of ['dragenter', 'dragover']) {
+  dropZone.addEventListener(type, event => {
+    event.preventDefault();
+    dropZone.classList.add('drag');
+  });
+}
+for (const type of ['dragleave', 'drop']) {
+  dropZone.addEventListener(type, event => {
+    event.preventDefault();
+    dropZone.classList.remove('drag');
+    if (type === 'drop') setFile(event.dataTransfer.files[0]);
+  });
+}
+
+function fillTeachers() {
+  if (!data) return;
+  const query = search.value.trim().toLocaleLowerCase('ru');
+  const matches = data.teachers.filter(t => t.name.toLocaleLowerCase('ru').includes(query));
+  const placeholder = matches.length ? 'Выберите из списка' : 'Нет совпадений';
+  teacher.replaceChildren(
+    new Option(placeholder, '', true, true),
+    ...matches.map(t => new Option(t.name, t.key))
+  );
+  teacher.disabled = !matches.length;
+  submit.disabled = true;
+  $('teacherHint').textContent = matches.length
+    ? 'В списке только преподаватели, у которых есть занятия в этом файле.'
+    : 'Проверьте фамилию или очистите поиск.';
+  hideSchedule();
+}
+
+function selectedTeacher() {
+  if (!data || teacher.disabled || !teacher.value) return null;
+  return data.teachers.find(t => t.key === teacher.value);
+}
+
+search.oninput = fillTeachers;
+teacher.onchange = () => {
+  submit.disabled = !selectedTeacher();
+  hideSchedule();
+};
+
+$('uploadForm').onsubmit = event => {
+  event.preventDefault();
+  const selected = selectedTeacher();
+  if (!selected) return;
+
+  render(selected);
+  $('empty').hidden = true;
+  $('loaded').hidden = false;
+  if (innerWidth <= 760) $('loaded').scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+$('clear').onclick = resetFile;
+
+function render(selected) {
+  const date = data.date.toLocaleDateString('ru-RU');
+  const day = data.date.toLocaleDateString('ru-RU', { weekday: 'long' });
+  const bells = data.date.getDay() === 6 ? 'Субботние звонки'
+    : data.date.getDay() === 0 ? 'Время звонков неизвестно' : 'Будние звонки';
+  $('heading').textContent = `Расписание на ${date} (${day}) для ${selected.name}`;
+  $('dateTag').textContent = day.charAt(0).toUpperCase() + day.slice(1) + ' · ' + bells;
+  $('source').textContent = data.filename;
+  const lessons = data.lessons
+    .filter(lesson => lesson.teacherKey === selected.key)
+    .sort((a, b) => a.number - b.number);
+  $('cards').replaceChildren();
+  $('summary').replaceChildren();
+  const slots = [...new Set(lessons.map(lesson => lesson.number))];
+  const first = Schedule.timeFor(data.date, slots[0]);
+  const last = Schedule.timeFor(data.date, slots.at(-1));
+  for (const [value, label] of [
+    [slots.length, 'пар в расписании'],
+    [first?.[0] || '—', 'начало'],
+    [last?.[1] || '—', 'окончание']
+  ]) {
+    const box = el('div');
+    box.append(el('strong', String(value)), document.createTextNode(label));
+    $('summary').append(box);
+  }
+
+  lessons.forEach((lesson, index) => {
+    const time = Schedule.timeFor(data.date, lesson.number);
+    const previous = lessons[index - 1];
+    const previousTime = previous && Schedule.timeFor(data.date, previous.number);
+    if (time && previousTime && previous.number !== lesson.number) {
+      const minutes = value => +value.slice(0, 2) * 60 + +value.slice(3);
+      const gap = minutes(time[0]) - minutes(previousTime[1]);
+      const label = lesson.number - previous.number > 1 ? 'Окно' : 'Перемена';
+      if (gap > 0) {
+        $('cards').append(el('div', `${label} · ${gap} мин · ${previousTime[1]}–${time[0]}`, 'break'));
+      }
+    }
+    const card = el('article', undefined, index === 0 ? 'lesson first' : 'lesson');
+    const slot = el('div', undefined, 'slot');
+    slot.append(
+      el('span', `${lesson.number}-я пара`),
+      el('strong', time?.[0] || '—'),
+      el('small', time ? 'до ' + time[1] : 'Время неизвестно')
+    );
+    const content = el('div');
+    content.append(el('h3', lesson.subject));
+    const meta = el('div', undefined, 'lesson-meta');
+    meta.append(el('span', 'Группа ' + lesson.group), el('span', 'Кабинет ' + lesson.room));
+    content.append(meta);
+    if (lessons.filter(item => item.number === lesson.number).length > 1) {
+      content.append(el('p', 'В файле несколько занятий на эту пару. Проверьте группы и кабинеты.', 'small'));
+    }
+    card.append(slot, content);
+    $('cards').append(card);
+  });
+  const notes = [];
+  if (lessons.some(lesson => !Schedule.timeFor(data.date, lesson.number))) {
+    notes.push('Для некоторых пар время звонков не задано. Уточните его в техникуме.');
+  }
+  if (data.warnings.length) {
+    notes.push(`В файле есть занятия без преподавателя (${data.warnings.length}). Они не включены в выборку.`);
+  }
+  $('warnings').textContent = notes.join(' ');
+  $('warnings').hidden = !notes.length;
+}
+
+const table = el('table');
+const head = el('tr');
+['Пара', 'Пн–Пт', 'Суббота'].forEach(title => head.append(el('th', title)));
+table.append(head);
+for (let i = 0; i < 6; i++) {
+  const row = el('tr');
+  const times = [i + 1, Schedule.bells.weekday[i].join('–'), Schedule.bells.saturday[i].join('–')];
+  times.forEach(value => row.append(el('td', String(value))));
+  table.append(row);
+}
+$('bellTable').append(table);
