@@ -1,10 +1,40 @@
 const $ = id => document.getElementById(id);
 const search = $('search');
 const teacher = $('teacher');
+const remember = $('remember');
+const choiceKey = 'tci72-schedule:last-confirmed-teacher';
+const teacherListHint = 'В списке только преподаватели, у которых есть занятия в этом файле.';
 const submit = $('submit');
 const dropZone = $('dropZone');
 let data = null;
 let currentFile = null;
+
+function readChoice() {
+  try {
+    return localStorage.getItem(choiceKey);
+  } catch {
+    return null;
+  }
+}
+
+function saveChoice(value) {
+  try {
+    localStorage.setItem(choiceKey, value);
+  } catch {
+    $('teacherHint').textContent = 'Браузер не смог сохранить настройку. Расписание доступно без сохранения.';
+  }
+}
+
+// An empty value remembers the opt-out without retaining a teacher.
+remember.checked = readChoice() !== '';
+remember.onchange = () => {
+  if (!remember.checked) {
+    if (data && !teacher.disabled) $('teacherHint').textContent = teacherListHint;
+    saveChoice('');
+  } else if (!$('loaded').hidden && selectedTeacher()) {
+    saveChoice(teacher.value);
+  }
+};
 
 function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -68,7 +98,7 @@ async function setFile(file) {
     }
     data = Schedule.parseWorkbook(workbook, file.name);
     search.disabled = false;
-    fillTeachers();
+    fillTeachers(remember.checked ? readChoice() : null);
     $('fileHint').textContent = 'Файл загружен. Нажмите, чтобы заменить.';
   } catch (error) {
     if (currentFile !== file) return;
@@ -93,7 +123,7 @@ for (const type of ['dragleave', 'drop']) {
   });
 }
 
-function fillTeachers() {
+function fillTeachers(savedKey) {
   if (!data) return;
   const query = search.value.trim().toLocaleLowerCase('ru');
   const matches = data.teachers.filter(t => t.name.toLocaleLowerCase('ru').includes(query));
@@ -103,10 +133,17 @@ function fillTeachers() {
     ...matches.map(t => new Option(t.name, t.key))
   );
   teacher.disabled = !matches.length;
-  submit.disabled = true;
+  const saved = savedKey && matches.find(t => t.key === savedKey);
+  if (saved) teacher.value = saved.key;
+  submit.disabled = !saved;
   $('teacherHint').textContent = matches.length
-    ? 'В списке только преподаватели, у которых есть занятия в этом файле.'
+    ? teacherListHint
     : 'Проверьте фамилию или очистите поиск.';
+  if (savedKey) {
+    $('teacherHint').textContent = saved
+      ? 'Выбран преподаватель из прошлого расписания. Фамилию можно изменить.'
+      : 'Сохранённого преподавателя нет в этом файле. Выберите другого из списка.';
+  }
   hideSchedule();
 }
 
@@ -115,9 +152,10 @@ function selectedTeacher() {
   return data.teachers.find(t => t.key === teacher.value);
 }
 
-search.oninput = fillTeachers;
+search.oninput = () => fillTeachers();
 teacher.onchange = () => {
   submit.disabled = !selectedTeacher();
+  $('teacherHint').textContent = teacherListHint;
   hideSchedule();
 };
 
@@ -127,6 +165,7 @@ $('uploadForm').onsubmit = event => {
   if (!selected) return;
 
   render(selected);
+  if (remember.checked) saveChoice(selected.key);
   $('empty').hidden = true;
   $('loaded').hidden = false;
   if (innerWidth <= 760) $('loaded').scrollIntoView({ behavior: 'smooth', block: 'start' });
